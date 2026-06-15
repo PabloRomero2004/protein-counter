@@ -1,16 +1,76 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import "./globals.css";
+import { useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 
 export default function Home() {
 
-  const [weight, setWeight] = useState(80);
-    const [consumedProtein, setConsumedProtein] = useState(85);
+    const router = useRouter();
+    const [weight, setWeight] = useState(0);
+    const [consumedProtein, setConsumedProtein] = useState(0);
     const [description, setDescription] = useState("");
     const [image, setImage] = useState<File | null>(null);
-  
-    const proteinFactor = 2;
+    const [proteinFactor, setProteinFactor] = useState(0);
+    const [loaded, setLoaded] = useState(false);
+
+    useEffect(() => {
+      const settings = localStorage.getItem("protein-settings");
+
+      if (settings) {
+        const data = JSON.parse(settings);
+
+        setWeight(data.weight ?? 80);
+        setProteinFactor(data.proteinFactor ?? 2);
+      }
+
+      const daily = localStorage.getItem("protein-daily");
+
+      if (daily) {
+        const data = JSON.parse(daily);
+
+        const today = new Date()
+          .toISOString()
+          .split("T")[0];
+
+        if (data.date === today) {
+          setConsumedProtein(data.consumedProtein ?? 0);
+        }
+      }
+
+      setLoaded(true);
+    }, []);
+
+
+    useEffect(() => {
+
+      if (!loaded) return;
+
+      localStorage.setItem(
+        "protein-settings",
+        JSON.stringify({
+          weight,
+          proteinFactor,
+        })
+      );
+
+      const today = new Date()
+        .toISOString()
+        .split("T")[0];
+
+      localStorage.setItem(
+        "protein-daily",
+        JSON.stringify({
+          date: today,
+          consumedProtein,
+        })
+      );
+
+    }, [weight, proteinFactor, consumedProtein, loaded]);
+
+
+    
   
     const targetProtein = useMemo(
       () => Math.round(weight * proteinFactor),
@@ -35,18 +95,23 @@ export default function Home() {
         return;
       }
   
-      // TODO:
-      // Enviar imagen + descripción al backend
-      console.log({
-        image,
-        description,
-      });
-  
-      // Simulación temporal
-      const detectedProtein = 35;
+      const formData = new FormData();
+
+      formData.append("image", image);
+      formData.append("description", description);
+
+      const response = await fetch(
+        "/api/analyze-food",
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      const data = await response.json();
   
       setConsumedProtein(
-        (prev) => prev + detectedProtein
+        (prev) => prev + data.protein
       );
   
       setDescription("");
@@ -55,9 +120,17 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-100 p-6">
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-4xl font-bold mb-6">
-          ProteinCounter
-        </h1>
+        <div className="flex justify-between items-center mb-6">
+          <h1 className="text-4xl font-bold">
+            ProteinCounter
+          </h1>
+          <button
+            onClick={() => router.push("/edit")}
+            className="bg-black text-white px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors"
+          >
+            Edit user data
+          </button>
+        </div>
 
         {/* Dashboard */}
         <div className="bg-white rounded-2xl shadow-md p-6 mb-6">
@@ -65,29 +138,33 @@ export default function Home() {
             Resumen diario
           </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm mb-2">
                 Peso (kg)
               </label>
 
-              <input
-                type="number"
-                value={weight}
-                min="1"
-                onChange={(e) =>
-                  setWeight(Number(e.target.value))
-                }
-                className="w-full border rounded-lg p-2"
-              />
+              <div className="p-2">
+                {weight} kg
+              </div>
             </div>
 
             <div>
               <label className="block text-sm mb-2">
-                Objetivo diario
+                Proteína (g/kg)
               </label>
 
-              <div className="border rounded-lg p-2 bg-slate-50">
+              <div className="p-2">
+                {proteinFactor} g/kg
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm mb-2">
+                Objetivo diario (g)
+              </label>
+
+              <div className="p-2">
                 {targetProtein} g
               </div>
             </div>
@@ -129,7 +206,7 @@ export default function Home() {
           >
             <div>
               <label className="block text-sm mb-2">
-                Foto del plato *
+                Foto del plato (obligatorio)
               </label>
 
               <input
@@ -138,7 +215,7 @@ export default function Home() {
                 onChange={(e) =>
                   setImage(e.target.files?.[0] || null)
                 }
-                className="w-full"
+                className="w-full border rounded-lg p-2 cursor-pointer"
               />
             </div>
 
